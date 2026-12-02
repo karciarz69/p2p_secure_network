@@ -1,9 +1,12 @@
 ﻿using p2p_core.crypto;
 using p2p_core.network;
+using p2p_core.storage;
 
 string host = "127.0.0.1";
 int port = 5001;
 string? bootstrap = null;
+string? data_dir = null;
+bool poison_mode = false;
 
 for (int i = 0; i < args.Length; i++)
 {
@@ -20,13 +23,35 @@ for (int i = 0; i < args.Length; i++)
     {
         bootstrap = args[++i];
     }
+    else if (args[i] == "--data-dir" && i + 1 < args.Length)
+    {
+        data_dir = args[++i];
+    }
+    else if (args[i] == "--poison")
+    {
+        poison_mode = true;
+    }
 }
 
+data_dir ??= Path.Combine(Environment.CurrentDirectory, $"node_data_{port}");
+
 var identity = node_identity.generate();
+var storage = new storage_manager(data_dir);
 await using var node = new p2p_node_server(identity, host, port);
+var transfer = new file_transfer_service(node, storage)
+{
+    poison_outgoing_chunks = poison_mode
+};
+
 node.on_log += Console.WriteLine;
+transfer.on_log += Console.WriteLine;
 
 await node.start_async();
+
+if (poison_mode)
+{
+    Console.WriteLine("UWAGA: Uruchomiono w trybie symulacji agresora (--poison: zatruwanie bloku #0).");
+}
 
 if (!string.IsNullOrWhiteSpace(bootstrap))
 {
@@ -37,7 +62,7 @@ if (!string.IsNullOrWhiteSpace(bootstrap))
     }
 }
 
-Console.WriteLine("Dostępne komendy: peers | known | id | connect <host:port> | exit");
+Console.WriteLine("Komendy: peers | known | id | connect <host:port> | share <sciezka> | offers | download <hash> | quarantine | exit");
 
 while (true)
 {
@@ -54,8 +79,9 @@ while (true)
     }
     else if (cmd == "id")
     {
-        Console.WriteLine($"Peer ID: {identity.peer_id}");
-        Console.WriteLine($"Adres:   {node.advertise_host}:{node.listen_port}");
+        Console.WriteLine($"Peer ID:  {identity.peer_id}");
+        Console.WriteLine($"Adres:    {node.advertise_host}:{node.listen_port}");
+        Console.WriteLine($"Katalog:  {storage.root_directory}");
     }
     else if (cmd == "peers")
     {
@@ -85,6 +111,50 @@ while (true)
         else
         {
             Console.WriteLine("Użycie: connect 127.0.0.1:5001");
+        }
+    }
+    else if (cmd.StartsWith("share "))
+    {
+        string path = cmd["share ".Length..].Trim().Trim('"');
+        try
+        {
+            await transfer.share_file_async(path);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Błąd udostępniania: {ex.Message}");
+        }
+    }
+    else if (cmd == "offers")
+    {
+        var offers = storage.get_network_offers();
+        Console.WriteLine($"Dostępne oferty w sieci ({offers.Count}):");
+        foreach (var offer in offers)
+        {
+            string providers_text = string.Join(", ", offer.provider_peer_ids.Select(p => p[..12]));
+            Console.WriteLine($"  - [{offer.manifest.file_sha256[..12]}] {offer.manifest.file_name} ({offer.manifest.file_size} B, bloków: {offer.manifest.chunk_count}) | dostawcy: {providers_text}");
+        }
+    }
+    else if (cmd.StartsWith("download "))
+    {
+        string hash = cmd["download ".Length..].Trim();
+        var result = await transfer.download_file_async(hash);
+        if (result.success)
+        {
+            Console.WriteLine($"SUKCES -> {result.quarantine_path} (odrzucone uszkodzone bloki: {result.rejected_chunks})");
+        }
+        else
+        {
+            Console.WriteLine($"BŁĄD POBIERANIA: {result.error_message} (odrzucone bloki: {result.rejected_chunks})");
+        }
+    }
+    else if (cmd == "quarantine")
+    {
+        var files = storage.get_quarantined_files();
+        Console.WriteLine($"Pliki w kwarantannie ({files.Count}):");
+        foreach (var file in files)
+        {
+            Console.WriteLine($"  - {file}");
         }
     }
 }

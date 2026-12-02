@@ -28,6 +28,8 @@ public sealed class p2p_node_server : IAsyncDisposable
     public event Action<string>? on_log;
     public event Func<peer_connection, message_envelope, Task>? on_message_received;
 
+    public event Func<peer_connection, Task>? on_peer_connected;
+
     public p2p_node_server(
         node_identity identity,
         string advertise_host = "127.0.0.1",
@@ -123,6 +125,27 @@ public sealed class p2p_node_server : IAsyncDisposable
         }
     }
 
+    public async Task<bool> send_to_peer_async(
+        string peer_id,
+        message_envelope signed_envelope,
+        CancellationToken cancellation_token = default)
+    {
+        if (!_connections.TryGetValue(peer_id, out var connection))
+        {
+            return false;
+        }
+
+        try
+        {
+            await connection.send_async(signed_envelope, cancellation_token);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private async Task accept_loop_async(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested && _listener is not null)
@@ -206,6 +229,11 @@ public sealed class p2p_node_server : IAsyncDisposable
             log($"Połączono z sąsiadem {remote_peer_id[..12]} ({remote_endpoint.host}:{remote_endpoint.port}) [Ed25519 OK]");
 
             await send_peer_list_async(connection, ct);
+
+            if (on_peer_connected is not null)
+            {
+                await on_peer_connected.Invoke(connection);
+            }
 
             while (!ct.IsCancellationRequested)
             {
