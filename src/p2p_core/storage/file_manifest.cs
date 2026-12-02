@@ -40,5 +40,8 @@ public sealed record download_result(
     bool success,
     string? quarantine_path,
     string? error_message,
-    int rejected_chunks
+    int rejected_chunks,
+    file_manifest? manifest = null,
+    IReadOnlyList<string>? source_peer_ids = null,
+    bool blocked_by_blacklist = false
 );

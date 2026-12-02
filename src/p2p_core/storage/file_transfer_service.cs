@@ -12,9 +12,12 @@ public sealed class file_transfer_service
 
     private readonly ConcurrentDictionary<(string peer_id, string file_sha256, int chunk_index), TaskCompletionSource<chunk_data_payload>> _pending_chunks = new();
     private int _rejected_chunks_count;
+    private int _blocked_offers_count;
 
     public bool poison_outgoing_chunks { get; set; }
+    public Func<string, bool>? is_hash_blacklisted { get; set; }
     public int rejected_chunks_count => Volatile.Read(ref _rejected_chunks_count);
+    public int blocked_offers_count => Volatile.Read(ref _blocked_offers_count);
 
     public event Action<string>? on_log;
     public event Action<string, string, int>? on_corrupted_chunk_detected;
@@ -60,13 +63,29 @@ public sealed class file_transfer_service
         }
 
         var manifest = offer.manifest;
+
+        if (is_hash_blacklisted?.Invoke(manifest.file_sha256) == true)
+        {
+            log($"BLOKADA (CZARNA LISTA): odrzucono pobranie '{manifest.file_name}' ({manifest.file_sha256[..12]}) przed transferem.");
+            return new download_result(
+                false,
+                null,
+                "Plik znajduje się na czarnej liście (zablokowano przed pobraniem).",
+                0,
+                manifest,
+                offer.provider_peer_ids,
+                blocked_by_blacklist: true
+            );
+        }
+
         var providers = offer.provider_peer_ids.ToList();
         if (providers.Count == 0)
         {
-            return new download_result(false, null, "Brak dostępnych dostawców dla tego pliku.", 0);
+            return new download_result(false, null, "Brak dostępnych dostawców dla tego pliku.", 0, manifest);
         }
 
         var bad_providers = new HashSet<string>();
+        var used_providers = new HashSet<string>();
         int local_rejected_chunks = 0;
         string part_path = _storage.get_quarantine_part_path(manifest.file_sha256);
 
@@ -126,6 +145,7 @@ public sealed class file_transfer_service
                         }
 
                         verified_chunk = raw_bytes;
+                        used_providers.Add(provider_id);
                         break;
                     }
 
@@ -135,7 +155,9 @@ public sealed class file_transfer_service
                             false,
                             null,
                             $"Nie udało się pobrać poprawnego bloku {chunk_index}/{manifest.chunk_count - 1}.",
-                            local_rejected_chunks
+                            local_rejected_chunks,
+                            manifest,
+                            used_providers.ToList()
                         );
                     }
 
@@ -151,7 +173,9 @@ public sealed class file_transfer_service
                     false,
                     null,
                     "Niezgodność końcowego skrótu SHA-256 złożonego pliku.",
-                    local_rejected_chunks
+                    local_rejected_chunks,
+                    manifest,
+                    used_providers.ToList()
                 );
             }
 
@@ -159,12 +183,12 @@ public sealed class file_transfer_service
             File.Move(part_path, final_quarantine_path, overwrite: true);
 
             log($"Zakończono pobieranie '{manifest.file_name}'. Plik umieszczony w kwarantannie: {Path.GetFileName(final_quarantine_path)}");
-            return new download_result(true, final_quarantine_path, null, local_rejected_chunks);
+            return new download_result(true, final_quarantine_path, null, local_rejected_chunks, manifest, used_providers.ToList());
         }
         catch (Exception ex)
         {
             delete_if_exists(part_path);
-            return new download_result(false, null, ex.Message, local_rejected_chunks);
+            return new download_result(false, null, ex.Message, local_rejected_chunks, manifest, used_providers.ToList());
         }
         finally
         {
@@ -265,6 +289,13 @@ public sealed class file_transfer_service
         var payload = envelope.deserialize_payload<file_offer_payload>();
         if (payload is null || payload.chunk_hashes.Count == 0 || string.IsNullOrWhiteSpace(payload.file_sha256))
         {
+            return;
+        }
+
+        if (is_hash_blacklisted?.Invoke(payload.file_sha256) == true)
+        {
+            Interlocked.Increment(ref _blocked_offers_count);
+            log($"BLOKADA OFERTY: odrzucono FILE_OFFER '{payload.file_name}' ({payload.file_sha256[..12]}) od {envelope.sender_id[..12]} – hash na czarnej liście.");
             return;
         }
 

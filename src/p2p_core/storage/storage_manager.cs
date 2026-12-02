@@ -139,6 +139,24 @@ public sealed class storage_manager
             .ToList();
     }
 
+    public string promote_to_verified(string quarantine_path, string file_sha256, string original_file_name)
+    {
+        string safe_name = sanitize_file_name(original_file_name);
+        string short_hash = file_sha256.Length >= 8 ? file_sha256[..8] : file_sha256;
+        string verified_path = Path.Combine(verified_directory, $"{short_hash}_{safe_name}");
+        File.Move(quarantine_path, verified_path, overwrite: true);
+        return verified_path;
+    }
+
+    public IReadOnlyList<string> get_verified_files()
+    {
+        return Directory.GetFiles(verified_directory)
+            .Select(Path.GetFileName)
+            .Where(name => name is not null)
+            .Select(name => name!)
+            .ToList();
+    }
+
     public static string sanitize_file_name(string raw_file_name)
     {
         string file_name = Path.GetFileName(raw_file_name);

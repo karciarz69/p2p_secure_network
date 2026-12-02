@@ -1,11 +1,15 @@
 ﻿using p2p_core.crypto;
 using p2p_core.network;
+using p2p_core.security;
 using p2p_core.storage;
 
 string host = "127.0.0.1";
 int port = 5001;
 string? bootstrap = null;
 string? data_dir = null;
+string clamav_host = "127.0.0.1";
+int clamav_port = 3310;
+bool require_clamav = false;
 bool poison_mode = false;
 
 for (int i = 0; i < args.Length; i++)
@@ -27,6 +31,19 @@ for (int i = 0; i < args.Length; i++)
     {
         data_dir = args[++i];
     }
+    else if (args[i] == "--clamav" && i + 1 < args.Length)
+    {
+        var clam_parts = args[++i].Split(':');
+        if (clam_parts.Length == 2 && int.TryParse(clam_parts[1], out int parsed_clam_port))
+        {
+            clamav_host = clam_parts[0];
+            clamav_port = parsed_clam_port;
+        }
+    }
+    else if (args[i] == "--require-clamav")
+    {
+        require_clamav = true;
+    }
     else if (args[i] == "--poison")
     {
         poison_mode = true;
@@ -43,8 +60,23 @@ var transfer = new file_transfer_service(node, storage)
     poison_outgoing_chunks = poison_mode
 };
 
+var scanners = new imalware_scanner[]
+{
+    new local_signature_scanner(),
+    new clamav_scanner(clamav_host, clamav_port)
+};
+
+var security = new security_service(
+    node,
+    storage,
+    transfer,
+    scanners: scanners,
+    require_all_scanners: require_clamav
+);
+
 node.on_log += Console.WriteLine;
 transfer.on_log += Console.WriteLine;
+security.on_log += Console.WriteLine;
 
 await node.start_async();
 
@@ -62,7 +94,7 @@ if (!string.IsNullOrWhiteSpace(bootstrap))
     }
 }
 
-Console.WriteLine("Komendy: peers | known | id | connect <host:port> | share <sciezka> | offers | download <hash> | quarantine | exit");
+Console.WriteLine("Komendy: peers | known | id | connect <host:port> | share <sciezka> | offers | download <hash> | quarantine | verified | blacklist | exit");
 
 while (true)
 {
@@ -138,14 +170,14 @@ while (true)
     else if (cmd.StartsWith("download "))
     {
         string hash = cmd["download ".Length..].Trim();
-        var result = await transfer.download_file_async(hash);
-        if (result.success)
+        var result = await security.download_and_verify_async(hash);
+        if (result.is_safe)
         {
-            Console.WriteLine($"SUKCES -> {result.quarantine_path} (odrzucone uszkodzone bloki: {result.rejected_chunks})");
+            Console.WriteLine($"ZWERYFIKOWANO -> {result.verified_path} (odrzucone uszkodzone bloki: {result.rejected_chunks})");
         }
         else
         {
-            Console.WriteLine($"BŁĄD POBIERANIA: {result.error_message} (odrzucone bloki: {result.rejected_chunks})");
+            Console.WriteLine($"ZABLOKOWANO [{result.status}]: {result.reason}");
         }
     }
     else if (cmd == "quarantine")
@@ -155,6 +187,25 @@ while (true)
         foreach (var file in files)
         {
             Console.WriteLine($"  - {file}");
+        }
+    }
+    else if (cmd == "verified")
+    {
+        var files = storage.get_verified_files();
+        Console.WriteLine($"Pliki zweryfikowane ({files.Count}):");
+        foreach (var file in files)
+        {
+            Console.WriteLine($"  - {file}");
+        }
+    }
+    else if (cmd == "blacklist")
+    {
+        var entries = security.blacklist.get_all();
+        Console.WriteLine($"Czarna lista SHA-256 ({entries.Count}):");
+        foreach (var entry in entries)
+        {
+            string suspect = entry.suspect_peer_id.Length >= 12 ? entry.suspect_peer_id[..12] : entry.suspect_peer_id;
+            Console.WriteLine($"  - [{entry.file_sha256[..12]}] {entry.file_name} | podejrzany: {suspect} | powód: {entry.reason}");
         }
     }
 }

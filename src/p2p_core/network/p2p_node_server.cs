@@ -110,17 +110,25 @@ public sealed class p2p_node_server : IAsyncDisposable
         }
     }
 
-    public async Task broadcast_async(message_envelope signed_envelope, CancellationToken cancellation_token = default)
+    public async Task broadcast_async(
+         message_envelope signed_envelope,
+         CancellationToken cancellation_token = default,
+         string? exclude_peer_id = null)
     {
-        foreach (var connection in _connections.Values)
+        foreach (var (peer_id, connection) in _connections)
         {
+            if (exclude_peer_id is not null && peer_id == exclude_peer_id)
+            {
+                continue;
+            }
+
             try
             {
                 await connection.send_async(signed_envelope, cancellation_token);
             }
             catch
             {
-                // Nieaktywne połączenie zostanie usunięte w pętli odczytu
+                
             }
         }
     }
