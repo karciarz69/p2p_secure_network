@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/p2p_analytics/p2p_analytics.csproj" />
+    <Project Path="src/p2p_core/p2p_core.csproj" />
+    <Project Path="src/p2p_node/p2p_node.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/p2p_tests/p2p_tests.csproj" />
+  </Folder>
+</Solution>
