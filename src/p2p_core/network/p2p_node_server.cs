@@ -11,6 +11,7 @@ public sealed class p2p_node_server : IAsyncDisposable
     private readonly int _requested_port;
     private readonly TimeSpan _gossip_interval;
     private readonly TimeSpan _heartbeat_interval;
+    private readonly int _pow_difficulty_bits;
 
     private readonly ConcurrentDictionary<string, peer_connection> _connections = new();
     private readonly ConcurrentDictionary<string, peer_endpoint> _known_peers = new();
@@ -19,15 +20,21 @@ public sealed class p2p_node_server : IAsyncDisposable
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private int _rejected_signatures_count;
+    private int _rejected_pow_count;
+    private int _rejected_banned_count;
 
     public node_identity identity { get; }
     public string advertise_host { get; }
     public int listen_port { get; private set; }
+    public int pow_difficulty_bits => _pow_difficulty_bits;
     public int rejected_signatures_count => Volatile.Read(ref _rejected_signatures_count);
+    public int rejected_pow_count => Volatile.Read(ref _rejected_pow_count);
+    public int rejected_banned_count => Volatile.Read(ref _rejected_banned_count);
+
+    public Func<string, bool>? is_peer_banned { get; set; }
 
     public event Action<string>? on_log;
     public event Func<peer_connection, message_envelope, Task>? on_message_received;
-
     public event Func<peer_connection, Task>? on_peer_connected;
 
     public p2p_node_server(
@@ -35,13 +42,15 @@ public sealed class p2p_node_server : IAsyncDisposable
         string advertise_host = "127.0.0.1",
         int listen_port = 0,
         TimeSpan? gossip_interval = null,
-        TimeSpan? heartbeat_interval = null)
+        TimeSpan? heartbeat_interval = null,
+        int pow_difficulty_bits = 0)
     {
         this.identity = identity;
         this.advertise_host = advertise_host;
         _requested_port = listen_port;
         _gossip_interval = gossip_interval ?? TimeSpan.FromSeconds(5);
         _heartbeat_interval = heartbeat_interval ?? TimeSpan.FromSeconds(10);
+        _pow_difficulty_bits = pow_difficulty_bits;
     }
 
     public IReadOnlyCollection<peer_endpoint> get_connected_peers()
@@ -64,7 +73,11 @@ public sealed class p2p_node_server : IAsyncDisposable
         _listener.Start();
         listen_port = ((IPEndPoint)_listener.LocalEndpoint).Port;
 
-        log($"Uruchomiono węzeł {identity.short_id} na {advertise_host}:{listen_port}");
+        string pow_info = _pow_difficulty_bits > 0
+            ? $" [PoW: {_pow_difficulty_bits}b, nonce={identity.pow_nonce}]"
+            : string.Empty;
+
+        log($"Uruchomiono węzeł {identity.short_id} na {advertise_host}:{listen_port}{pow_info}");
 
         _ = Task.Run(() => accept_loop_async(_cts.Token), _cts.Token);
         _ = Task.Run(() => gossip_loop_async(_cts.Token), _cts.Token);
@@ -110,10 +123,24 @@ public sealed class p2p_node_server : IAsyncDisposable
         }
     }
 
+    public bool disconnect_peer(string peer_id, string reason = "rozłączono")
+    {
+        _known_peers.TryRemove(peer_id, out _);
+
+        if (_connections.TryRemove(peer_id, out var connection))
+        {
+            log($"Zerwano połączenie z {peer_id[..12]} ({reason}).");
+            connection.Dispose();
+            return true;
+        }
+
+        return false;
+    }
+
     public async Task broadcast_async(
-         message_envelope signed_envelope,
-         CancellationToken cancellation_token = default,
-         string? exclude_peer_id = null)
+        message_envelope signed_envelope,
+        CancellationToken cancellation_token = default,
+        string? exclude_peer_id = null)
     {
         foreach (var (peer_id, connection) in _connections)
         {
@@ -214,6 +241,23 @@ public sealed class p2p_node_server : IAsyncDisposable
                 return;
             }
 
+            if (is_peer_banned?.Invoke(remote_peer_id) == true)
+            {
+                Interlocked.Increment(ref _rejected_banned_count);
+                log($"ODRZUCONO POŁĄCZENIE: węzeł {remote_peer_id[..12]} znajduje się na liście banów.");
+                connection.Dispose();
+                return;
+            }
+
+            if (_pow_difficulty_bits > 0 &&
+                !proof_of_work.verify(hello_data.public_key_base64, hello_data.pow_nonce, _pow_difficulty_bits))
+            {
+                Interlocked.Increment(ref _rejected_pow_count);
+                log($"ODRZUCONO HELLO od {remote_peer_id[..12]}: niepoprawny Proof-of-Work (wymagane {_pow_difficulty_bits} zerowych bitów).");
+                connection.Dispose();
+                return;
+            }
+
             var remote_endpoint = new peer_endpoint(
                 remote_peer_id,
                 hello_data.listen_host,
@@ -234,7 +278,11 @@ public sealed class p2p_node_server : IAsyncDisposable
                 return;
             }
 
-            log($"Połączono z sąsiadem {remote_peer_id[..12]} ({remote_endpoint.host}:{remote_endpoint.port}) [Ed25519 OK]");
+            string security_tag = _pow_difficulty_bits > 0
+                ? $"[Ed25519 OK | PoW {_pow_difficulty_bits}b OK]"
+                : "[Ed25519 OK]";
+
+            log($"Połączono z sąsiadem {remote_peer_id[..12]} ({remote_endpoint.host}:{remote_endpoint.port}) {security_tag}");
 
             await send_peer_list_async(connection, ct);
 
@@ -247,6 +295,11 @@ public sealed class p2p_node_server : IAsyncDisposable
             {
                 var envelope = await connection.read_async(ct);
                 if (envelope is null)
+                {
+                    break;
+                }
+
+                if (is_peer_banned?.Invoke(remote_peer_id) == true)
                 {
                     break;
                 }
@@ -265,11 +318,11 @@ public sealed class p2p_node_server : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            // Normalne zamknięcie węzła
+
         }
-        catch (Exception ex) when (ex is IOException or SocketException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or SocketException or InvalidDataException or ObjectDisposedException)
         {
-            if (remote_peer_id is not null)
+            if (remote_peer_id is not null && is_peer_banned?.Invoke(remote_peer_id) != true)
             {
                 log($"Rozłączono sąsiada {remote_peer_id[..12]} ({ex.Message})");
             }
@@ -298,7 +351,6 @@ public sealed class p2p_node_server : IAsyncDisposable
                 continue;
             }
 
-            // Deterministyczne rozstrzyganie kolizji: zachowujemy połączenie zainicjowane przez mniejsze peer_id
             bool keep_incoming_over_existing =
                 !new_connection.is_outbound &&
                 existing.is_outbound &&
@@ -347,7 +399,7 @@ public sealed class p2p_node_server : IAsyncDisposable
 
         foreach (var peer in payload.peers)
         {
-            if (peer.peer_id == identity.peer_id)
+            if (peer.peer_id == identity.peer_id || is_peer_banned?.Invoke(peer.peer_id) == true)
             {
                 continue;
             }
@@ -367,7 +419,7 @@ public sealed class p2p_node_server : IAsyncDisposable
             public_key_base64: identity.public_key_base64,
             listen_host: advertise_host,
             listen_port: listen_port,
-            pow_nonce: 0 // Etap 5: Proof-of-Work
+            pow_nonce: identity.pow_nonce
         );
 
         var envelope = identity.create_signed_envelope(message_type.HELLO, payload);
@@ -378,7 +430,10 @@ public sealed class p2p_node_server : IAsyncDisposable
     {
         string? recipient_id = connection.remote_endpoint?.peer_id;
         var peers_to_share = _known_peers.Values
-            .Where(p => p.peer_id != recipient_id && p.peer_id != identity.peer_id)
+            .Where(p =>
+                p.peer_id != recipient_id &&
+                p.peer_id != identity.peer_id &&
+                is_peer_banned?.Invoke(p.peer_id) != true)
             .ToList();
 
         if (peers_to_share.Count == 0)

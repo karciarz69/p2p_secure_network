@@ -15,8 +15,14 @@ public sealed class node_identity
     public string peer_id { get; }
     public string public_key_base64 { get; }
     public string short_id => peer_id[..12];
+    public ulong pow_nonce { get; }
+    public int pow_difficulty_bits { get; }
+    public TimeSpan pow_solve_time { get; }
 
-    private node_identity(Ed25519PrivateKeyParameters private_key, Ed25519PublicKeyParameters public_key)
+    private node_identity(
+        Ed25519PrivateKeyParameters private_key,
+        Ed25519PublicKeyParameters public_key,
+        int pow_difficulty_bits)
     {
         _private_key = private_key;
         _public_key = public_key;
@@ -24,9 +30,17 @@ public sealed class node_identity
         byte[] public_bytes = _public_key.GetEncoded();
         public_key_base64 = Convert.ToBase64String(public_bytes);
         peer_id = derive_peer_id(public_bytes);
+        this.pow_difficulty_bits = pow_difficulty_bits;
+
+        if (pow_difficulty_bits > 0)
+        {
+            var solution = proof_of_work.solve(public_key_base64, pow_difficulty_bits);
+            pow_nonce = solution.nonce;
+            pow_solve_time = solution.elapsed;
+        }
     }
 
-    public static node_identity generate()
+    public static node_identity generate(int pow_difficulty_bits = 0)
     {
         var generator = new Ed25519KeyPairGenerator();
         generator.Init(new Ed25519KeyGenerationParameters(new SecureRandom()));
@@ -34,7 +48,8 @@ public sealed class node_identity
 
         return new node_identity(
             (Ed25519PrivateKeyParameters)key_pair.Private,
-            (Ed25519PublicKeyParameters)key_pair.Public
+            (Ed25519PublicKeyParameters)key_pair.Public,
+            pow_difficulty_bits
         );
     }
 

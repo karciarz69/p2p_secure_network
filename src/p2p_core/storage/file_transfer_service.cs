@@ -21,6 +21,7 @@ public sealed class file_transfer_service
 
     public event Action<string>? on_log;
     public event Action<string, string, int>? on_corrupted_chunk_detected;
+    public event Action<string, string, int>? on_valid_chunk_received;
 
     public file_transfer_service(
         p2p_node_server node,
@@ -146,6 +147,7 @@ public sealed class file_transfer_service
 
                         verified_chunk = raw_bytes;
                         used_providers.Add(provider_id);
+                        on_valid_chunk_received?.Invoke(provider_id, manifest.file_sha256, chunk_index);
                         break;
                     }
 
