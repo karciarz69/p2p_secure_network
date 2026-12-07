@@ -339,6 +339,8 @@ public sealed class p2p_node_server : IAsyncDisposable
 
     private bool register_connection(string remote_peer_id, peer_connection new_connection)
     {
+        bool prefer_outbound = string.CompareOrdinal(identity.peer_id, remote_peer_id) < 0;
+
         while (true)
         {
             if (_connections.TryAdd(remote_peer_id, new_connection))
@@ -351,12 +353,10 @@ public sealed class p2p_node_server : IAsyncDisposable
                 continue;
             }
 
-            bool keep_incoming_over_existing =
-                !new_connection.is_outbound &&
-                existing.is_outbound &&
-                string.CompareOrdinal(remote_peer_id, identity.peer_id) < 0;
+            bool new_is_preferred = new_connection.is_outbound == prefer_outbound;
+            bool existing_is_preferred = existing.is_outbound == prefer_outbound;
 
-            if (!keep_incoming_over_existing)
+            if (!(new_is_preferred && !existing_is_preferred))
             {
                 return false;
             }

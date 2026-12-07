@@ -1,0 +1,76 @@
+x-p2p-common: &p2p-common
+  build:
+    context: .
+    dockerfile: Dockerfile
+  volumes:
+    - ./experiment_logs:/logs
+  networks:
+    - p2p_net
+  depends_on:
+    clamav:
+      condition: service_healthy
+
+services:
+  clamav:
+    image: clamav/clamav:latest
+    container_name: p2p_clamav
+    volumes:
+      - clamav_db:/var/lib/clamav
+    networks:
+      - p2p_net
+
+  node-bootstrap:
+    <<: *p2p-common
+    container_name: p2p_bootstrap
+    command: ["--name", "node-bootstrap", "--host", "node-bootstrap", "--port", "5000", "--clamav", "clamav:3310", "--require-clamav", "--pow-bits", "12", "--auto", "--headless", "--log-dir", "/logs"]
+
+  node-honest-1:
+    <<: *p2p-common
+    command: ["--name", "node-honest-1", "--host", "node-honest-1", "--port", "5000", "--bootstrap", "node-bootstrap:5000", "--clamav", "clamav:3310", "--require-clamav", "--pow-bits", "12", "--auto", "--headless", "--log-dir", "/logs"]
+
+  node-honest-2:
+    <<: *p2p-common
+    command: ["--name", "node-honest-2", "--host", "node-honest-2", "--port", "5000", "--bootstrap", "node-bootstrap:5000", "--clamav", "clamav:3310", "--require-clamav", "--pow-bits", "12", "--auto", "--headless", "--log-dir", "/logs"]
+
+  node-honest-3:
+    <<: *p2p-common
+    command: ["--name", "node-honest-3", "--host", "node-honest-3", "--port", "5000", "--bootstrap", "node-bootstrap:5000", "--clamav", "clamav:3310", "--require-clamav", "--pow-bits", "12", "--auto", "--headless", "--log-dir", "/logs"]
+
+  node-honest-4:
+    <<: *p2p-common
+    command: ["--name", "node-honest-4", "--host", "node-honest-4", "--port", "5000", "--bootstrap", "node-bootstrap:5000", "--clamav", "clamav:3310", "--require-clamav", "--pow-bits", "12", "--auto", "--headless", "--log-dir", "/logs"]
+
+  node-honest-5:
+    <<: *p2p-common
+    command: ["--name", "node-honest-5", "--host", "node-honest-5", "--port", "5000", "--bootstrap", "node-bootstrap:5000", "--clamav", "clamav:3310", "--require-clamav", "--pow-bits", "12", "--auto", "--headless", "--log-dir", "/logs"]
+
+  node-honest-6:
+    <<: *p2p-common
+    command: ["--name", "node-honest-6", "--host", "node-honest-6", "--port", "5000", "--bootstrap", "node-bootstrap:5000", "--clamav", "clamav:3310", "--require-clamav", "--pow-bits", "12", "--auto", "--headless", "--log-dir", "/logs"]
+
+  node-honest-7:
+    <<: *p2p-common
+    command: ["--name", "node-honest-7", "--host", "node-honest-7", "--port", "5000", "--bootstrap", "node-bootstrap:5000", "--clamav", "clamav:3310", "--require-clamav", "--pow-bits", "12", "--auto", "--headless", "--log-dir", "/logs"]
+
+  node-honest-8:
+    <<: *p2p-common
+    command: ["--name", "node-honest-8", "--host", "node-honest-8", "--port", "5000", "--bootstrap", "node-bootstrap:5000", "--clamav", "clamav:3310", "--require-clamav", "--pow-bits", "12", "--auto", "--headless", "--log-dir", "/logs"]
+
+  node-honest-9:
+    <<: *p2p-common
+    command: ["--name", "node-honest-9", "--host", "node-honest-9", "--port", "5000", "--bootstrap", "node-bootstrap:5000", "--clamav", "clamav:3310", "--require-clamav", "--pow-bits", "12", "--auto", "--headless", "--log-dir", "/logs"]
+
+  node-evil-1:
+    <<: *p2p-common
+    command: ["--name", "node-evil-1", "--host", "node-evil-1", "--port", "5000", "--bootstrap", "node-bootstrap:5000", "--clamav", "clamav:3310", "--pow-bits", "12", "--malicious", "--attack-delay", "14", "--headless", "--log-dir", "/logs"]
+
+  node-evil-2:
+    <<: *p2p-common
+    command: ["--name", "node-evil-2", "--host", "node-evil-2", "--port", "5000", "--bootstrap", "node-bootstrap:5000", "--clamav", "clamav:3310", "--pow-bits", "12", "--malicious", "--attack-delay", "18", "--headless", "--log-dir", "/logs"]
+
+networks:
+  p2p_net:
+    driver: bridge
+
+volumes:
+  clamav_db:

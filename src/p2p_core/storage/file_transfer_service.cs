@@ -22,6 +22,7 @@ public sealed class file_transfer_service
     public event Action<string>? on_log;
     public event Action<string, string, int>? on_corrupted_chunk_detected;
     public event Action<string, string, int>? on_valid_chunk_received;
+    public event Action<string, string, string>? on_offer_blocked_by_blacklist;
 
     public file_transfer_service(
         p2p_node_server node,
@@ -298,6 +299,7 @@ public sealed class file_transfer_service
         {
             Interlocked.Increment(ref _blocked_offers_count);
             log($"BLOKADA OFERTY: odrzucono FILE_OFFER '{payload.file_name}' ({payload.file_sha256[..12]}) od {envelope.sender_id[..12]} – hash na czarnej liście.");
+	    on_offer_blocked_by_blacklist?.Invoke(envelope.sender_id, payload.file_sha256, payload.file_name);
             return;
         }
 

@@ -1,0 +1,7 @@
+**/bin/
+**/obj/
+.git/
+.vs/
+node_data_*/
+experiment_logs/
+results/
