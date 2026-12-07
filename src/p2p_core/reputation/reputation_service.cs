@@ -10,6 +10,7 @@ public sealed class reputation_service : IDisposable
     private readonly p2p_node_server _node;
     private readonly TimeSpan _sync_interval;
     private readonly CancellationTokenSource _cts = new();
+    private readonly CancellationToken _ct;
 
     public reputation_store store { get; }
 
@@ -43,7 +44,8 @@ public sealed class reputation_service : IDisposable
             security.on_malware_alert_received += handle_malware_alert_received;
         }
 
-        _ = Task.Run(() => sync_loop_async(_cts.Token), _cts.Token);
+        _ct = _cts.Token;
+        _ = Task.Run(() => sync_loop_async(_ct), _ct);
     }
 
     public async Task sync_now_async(CancellationToken cancellation_token = default)
@@ -168,8 +170,10 @@ public sealed class reputation_service : IDisposable
         _node.disconnect_peer(peer_id, $"BAN ({reason})");
         on_peer_banned?.Invoke(peer_id, result.effective_score, reason);
 
-        // Natychmiast rozgłaszamy zaktualizowane oceny do pozostałych sąsiadów
-        _ = Task.Run(() => sync_now_async(_cts.Token), _cts.Token);
+        if (!_ct.IsCancellationRequested)
+        {
+            _ = Task.Run(() => sync_now_async(_ct), _ct);
+        }
     }
 
     private async Task sync_loop_async(CancellationToken ct)

@@ -19,6 +19,7 @@ public sealed class p2p_node_server : IAsyncDisposable
 
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
+    private CancellationToken _shutdown_token = CancellationToken.None;
     private int _rejected_signatures_count;
     private int _rejected_pow_count;
     private int _rejected_banned_count;
@@ -69,6 +70,9 @@ public sealed class p2p_node_server : IAsyncDisposable
     public Task start_async(CancellationToken external_token = default)
     {
         _cts = CancellationTokenSource.CreateLinkedTokenSource(external_token);
+        var server_ct = _cts.Token;
+        _shutdown_token = server_ct;
+
         _listener = new TcpListener(IPAddress.Any, _requested_port);
         _listener.Start();
         listen_port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -79,15 +83,21 @@ public sealed class p2p_node_server : IAsyncDisposable
 
         log($"Uruchomiono węzeł {identity.short_id} na {advertise_host}:{listen_port}{pow_info}");
 
-        _ = Task.Run(() => accept_loop_async(_cts.Token), _cts.Token);
-        _ = Task.Run(() => gossip_loop_async(_cts.Token), _cts.Token);
-        _ = Task.Run(() => heartbeat_loop_async(_cts.Token), _cts.Token);
+        _ = Task.Run(() => accept_loop_async(server_ct), server_ct);
+        _ = Task.Run(() => gossip_loop_async(server_ct), server_ct);
+        _ = Task.Run(() => heartbeat_loop_async(server_ct), server_ct);
 
         return Task.CompletedTask;
     }
 
     public async Task<bool> connect_to_peer_async(string host, int port, CancellationToken cancellation_token = default)
     {
+        var server_ct = _shutdown_token;
+        if (server_ct.IsCancellationRequested)
+        {
+            return false;
+        }
+
         if (string.Equals(host, advertise_host, StringComparison.OrdinalIgnoreCase) && port == listen_port)
         {
             return false;
@@ -99,21 +109,37 @@ public sealed class p2p_node_server : IAsyncDisposable
             return false;
         }
 
+        TcpClient? tcp_client = null;
         try
         {
-            var tcp_client = new TcpClient();
+            tcp_client = new TcpClient();
             using var timeout_cts = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellation_token,
-                _cts?.Token ?? CancellationToken.None
+                server_ct
             );
             timeout_cts.CancelAfter(TimeSpan.FromSeconds(5));
 
             await tcp_client.ConnectAsync(host, port, timeout_cts.Token);
-            _ = Task.Run(() => handle_connection_async(tcp_client, is_outbound: true, _cts?.Token ?? CancellationToken.None));
+
+            if (server_ct.IsCancellationRequested)
+            {
+                tcp_client.Dispose();
+                return false;
+            }
+
+            var connected_client = tcp_client;
+            tcp_client = null;
+            _ = Task.Run(() => handle_connection_async(connected_client, is_outbound: true, server_ct));
             return true;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            tcp_client?.Dispose();
+            return false;
         }
         catch (Exception ex)
         {
+            tcp_client?.Dispose();
             log($"Nie udało się połączyć z {target_key}: {ex.Message}");
             return false;
         }

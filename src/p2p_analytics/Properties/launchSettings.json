@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "p2p_analytics": {
+      "commandName": "Project",
+      "workingDirectory": "../.."
+    }
+  }
+}
