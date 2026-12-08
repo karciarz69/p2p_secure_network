@@ -88,12 +88,14 @@ public static class docker_log_analyzer
         var start_events = all_events.Where(e => e.event_type == "NODE_START").ToList();
         double avg_pow_ms = start_events.Count > 0 ? start_events.Average(e => e.value) : 0.0;
 
-        int malware_detected = all_events.Count(e => e.event_type == "MALWARE_DETECTED");
-        int alerts_received = all_events.Count(e => e.event_type == "MALWARE_ALERT_RECEIVED");
-        int blacklist_blocks = all_events.Count(e =>
+        var honest_events = all_events.Where(e => e.role == "honest").ToList();
+
+        int malware_detected = honest_events.Count(e => e.event_type == "MALWARE_DETECTED");
+        int alerts_received = honest_events.Count(e => e.event_type == "MALWARE_ALERT_RECEIVED");
+        int blacklist_blocks = honest_events.Count(e =>
             e.event_type == "OFFER_BLOCKED_BLACKLIST" ||
             e.event_type == "DOWNLOAD_BLOCKED_BLACKLIST");
-        int ban_events = all_events.Count(e => e.event_type == "PEER_BANNED");
+        int ban_events = honest_events.Count(e => e.event_type == "PEER_BANNED");
 
         var attacker_stats = new List<attacker_isolation_stat>();
         var attack_groups = all_events
@@ -106,7 +108,7 @@ public static class docker_log_analyzer
             string attacker_name = group.First().node_name;
             long first_attack_ts = group.Min(e => e.timestamp_utc_ms);
 
-            var bans_for_attacker = all_events
+            var bans_for_attacker = honest_events
                 .Where(e => e.event_type == "PEER_BANNED" && e.target_peer_id == attacker_id)
                 .OrderBy(e => e.timestamp_utc_ms)
                 .ToList();

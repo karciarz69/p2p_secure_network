@@ -36,6 +36,8 @@ public sealed class reputation_service : IDisposable
         {
             transfer.on_valid_chunk_received += handle_valid_chunk;
             transfer.on_corrupted_chunk_detected += handle_corrupted_chunk;
+            transfer.on_offer_blocked_by_blacklist += (peer_id, file_sha256, file_name) =>
+                handle_direct_malware(peer_id, file_sha256, $"Blacklisted offer: {file_name}");
         }
 
         if (security is not null)

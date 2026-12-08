@@ -39,7 +39,7 @@ public static class benchmark_runner
 
         foreach (int bits in difficulties)
         {
-            int trials = bits <= 14 ? 5 : (bits <= 18 ? 3 : 2);
+            int trials = bits <= 14 ? 10 : 5;
             double total_ms = 0;
             double total_attempts = 0;
 

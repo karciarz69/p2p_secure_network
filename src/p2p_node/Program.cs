@@ -218,7 +218,7 @@ async Task run_auto_behavior_async(CancellationToken ct)
             await File.WriteAllTextAsync(eicar_path, eicar, Encoding.ASCII, ct);
 
             string fake_pdf_path = Path.Combine(samples_dir, $"faktura_{node_name}.pdf");
-            byte[] mz_payload = [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00];
+            byte[] mz_payload = [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, .. Encoding.ASCII.GetBytes(node_name)];
             await File.WriteAllBytesAsync(fake_pdf_path, mz_payload, ct);
 
             var m1 = await transfer.share_file_async(eicar_path, cancellation_token: ct);
