@@ -138,7 +138,7 @@ public static class benchmark_runner
                 new overhead_benchmark_point("Transfer TCP +\nEd25519 + SHA-256", avg_transfer),
                 new overhead_benchmark_point("Walidacja\nMagic Bytes", avg_magic),
                 new overhead_benchmark_point("Skaner\nsygnaturowy", avg_scanner),
-                new overhead_benchmark_point("Pelny potok\nZero Trust", avg_transfer + avg_magic + avg_scanner)
+                new overhead_benchmark_point("Pełny potok\nZero Trust", avg_transfer + avg_magic + avg_scanner)
             ];
         }
         finally

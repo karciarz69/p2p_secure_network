@@ -6,6 +6,12 @@ namespace p2p_analytics;
 
 public static class chart_exporter
 {
+    private static void save_png(Plot plt, string output_path)
+    {
+        plt.Font.Automatic();
+        plt.SavePng(output_path, 1200, 700);
+    }
+
     public static void export_pow_chart(IReadOnlyList<pow_benchmark_point> points, string output_path)
     {
         var plt = new Plot();
@@ -18,12 +24,17 @@ public static class chart_exporter
         scatter.MarkerSize = 8;
         scatter.Color = Colors.SteelBlue;
 
+        plt.Axes.Bottom.TickGenerator = new ScottPlot.TickGenerators.NumericManual(
+            xs,
+            xs.Select(x => x.ToString("F0", CultureInfo.InvariantCulture)).ToArray()
+        );
+
         plt.Title("Koszt obliczeniowy zagadki Proof-of-Work (SHA-256)");
-        plt.XLabel("Trudnosc d [liczba wiodacych bitow zerowych]");
-        plt.YLabel("Sredni czas rozwiazania [ms]");
+        plt.XLabel("Trudność d [liczba wiodących bitów zerowych]");
+        plt.YLabel("Średni czas rozwiązania [ms]");
         plt.Axes.Margins(bottom: 0.05, top: 0.15);
 
-        plt.SavePng(output_path, 1200, 700);
+        save_png(plt, output_path);
     }
 
     public static void export_isolation_chart(IReadOnlyList<isolation_scenario_result> scenarios, string output_path)
@@ -57,24 +68,24 @@ public static class chart_exporter
                 Label = $"{s.max_isolation_ms:F0} ms"
             });
 
-            ticks.Add(new Tick(center, $"{s.attacker_percent}% agresorow\n({s.attacker_count}/{s.total_nodes} wezlow)"));
+            ticks.Add(new Tick(center, $"{s.attacker_percent}% agresorów\n({s.attacker_count}/{s.total_nodes} węzłów)"));
         }
 
         var b1 = plt.Add.Bars(avg_bars);
-        b1.LegendText = "Sredni czas izolacji [ms]";
+        b1.LegendText = "Średni czas izolacji [ms]";
 
         var b2 = plt.Add.Bars(max_bars);
-        b2.LegendText = "Czas pelnej izolacji sieci [ms]";
+        b2.LegendText = "Czas pełnej izolacji sieci [ms]";
 
         plt.Axes.Bottom.TickGenerator = new ScottPlot.TickGenerators.NumericManual(ticks.ToArray());
         plt.Axes.Margins(bottom: 0, top: 0.2);
         plt.ShowLegend(Alignment.UpperLeft);
 
-        plt.Title("Czas izolacji zlosliwych wezlow w zaleznosci od udzialu agresorow");
+        plt.Title("Czas izolacji złośliwych węzłów w zależności od udziału agresorów");
         plt.XLabel("Scenariusz ataku");
         plt.YLabel("Czas od publikacji ataku do bana [ms]");
 
-        plt.SavePng(output_path, 1200, 700);
+        save_png(plt, output_path);
     }
 
     public static void export_overhead_chart(IReadOnlyList<overhead_benchmark_point> stages, string output_path, int file_size_mb)
@@ -102,11 +113,11 @@ public static class chart_exporter
         plt.Axes.Bottom.TickGenerator = new ScottPlot.TickGenerators.NumericManual(ticks.ToArray());
         plt.Axes.Margins(bottom: 0, top: 0.2);
 
-        plt.Title($"Narzut czasowy etapow ochrony Zero Trust (plik {file_size_mb} MB)");
+        plt.Title($"Narzut czasowy etapów ochrony Zero Trust (plik {file_size_mb} MB)");
         plt.XLabel("Etap przetwarzania");
-        plt.YLabel("Sredni czas [ms]");
+        plt.YLabel("Średni czas [ms]");
 
-        plt.SavePng(output_path, 1200, 700);
+        save_png(plt, output_path);
     }
 
     public static void export_docker_events_chart(docker_analysis_result docker_stats, string output_path)
@@ -136,11 +147,11 @@ public static class chart_exporter
         plt.Axes.Bottom.TickGenerator = new ScottPlot.TickGenerators.NumericManual(ticks.ToArray());
         plt.Axes.Margins(bottom: 0, top: 0.2);
 
-        plt.Title($"Zdarzenia bezpieczenstwa w klastrze Docker ({docker_stats.total_nodes} wezlow + ClamAV)");
+        plt.Title($"Zdarzenia bezpieczeństwa w klastrze Docker ({docker_stats.total_nodes} węzłów + ClamAV)");
         plt.XLabel("Kategoria zdarzenia");
-        plt.YLabel("Liczba zarejestrowanych zdarzen");
+        plt.YLabel("Liczba zarejestrowanych zdarzeń");
 
-        plt.SavePng(output_path, 1200, 700);
+        save_png(plt, output_path);
     }
 
     public static void export_markdown_report(
@@ -152,11 +163,11 @@ public static class chart_exporter
         int overhead_file_mb)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("# Raport wynikow eksperymentalnych P2P Zero Trust");
+        sb.AppendLine("# Raport wyników eksperymentalnych P2P Zero Trust");
         sb.AppendLine();
 
         sb.AppendLine("## 1. Koszt zagadki Proof-of-Work (SHA-256)");
-        sb.AppendLine("| Trudnosc [bity] | Srednia liczba prob | Sredni czas [ms] |");
+        sb.AppendLine("| Trudność [bity] | Średnia liczba prób | Średni czas [ms] |");
         sb.AppendLine("| :---: | :---: | :---: |");
         foreach (var p in pow_points)
         {
@@ -164,8 +175,8 @@ public static class chart_exporter
         }
         sb.AppendLine();
 
-        sb.AppendLine($"## 2. Narzut wydajnosciowy warstw ochrony (plik {overhead_file_mb} MB)");
-        sb.AppendLine("| Etap | Sredni czas [ms] |");
+        sb.AppendLine($"## 2. Narzut wydajnościowy warstw ochrony (plik {overhead_file_mb} MB)");
+        sb.AppendLine("| Etap | Średni czas [ms] |");
         sb.AppendLine("| :--- | :---: |");
         foreach (var o in overhead_points)
         {
@@ -173,8 +184,8 @@ public static class chart_exporter
         }
         sb.AppendLine();
 
-        sb.AppendLine("## 3. Izolacja agresorow (scenariusze 10% / 20% / 30%)");
-        sb.AppendLine("| Udzial agresorow | Agresorzy / Wszystkie | Sredni czas izolacji [ms] | Pelna izolacja [ms] | Skutecznosc izolacji [%] | Blokady przed pobraniem [%] | Falszywe bany |");
+        sb.AppendLine("## 3. Izolacja agresorów (scenariusze 10% / 20% / 30%)");
+        sb.AppendLine("| Udział agresorów | Agresorzy / Wszystkie | Średni czas izolacji [ms] | Pełna izolacja [ms] | Skuteczność izolacji [%] | Blokady przed pobraniem [%] | Fałszywe bany |");
         sb.AppendLine("| :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
         foreach (var s in isolation_results)
         {
@@ -182,17 +193,17 @@ public static class chart_exporter
         }
         sb.AppendLine();
 
-        sb.AppendLine("## 4. Analiza logow z klastra Docker + ClamAV");
+        sb.AppendLine("## 4. Analiza logów z klastra Docker + ClamAV");
         if (docker_stats.has_data)
         {
-            sb.AppendLine($"- Liczba wezlow: **{docker_stats.total_nodes}** (uczciwe: {docker_stats.honest_nodes}, agresorzy: {docker_stats.malicious_nodes})");
-            sb.AppendLine($"- Sredni czas PoW (12 bitow) przy starcie kontenera: **{docker_stats.avg_pow_ms:F2} ms**");
+            sb.AppendLine($"- Liczba węzłów: **{docker_stats.total_nodes}** (uczciwe: {docker_stats.honest_nodes}, agresorzy: {docker_stats.malicious_nodes})");
+            sb.AppendLine($"- Średni czas PoW (12 bitów) przy starcie kontenera: **{docker_stats.avg_pow_ms:F2} ms**");
             sb.AppendLine($"- Wykrycia lokalne (ClamAV / MagicBytes): **{docker_stats.malware_detected_count}**");
             sb.AppendLine($"- Odebrane alerty `MALWARE_ALERT`: **{docker_stats.alerts_received_count}**");
             sb.AppendLine($"- Blokady przed pobraniem (czarna lista): **{docker_stats.blacklist_blocks_count}**");
-            sb.AppendLine($"- Laczna liczba banow `PEER_BANNED`: **{docker_stats.ban_events_count}**");
+            sb.AppendLine($"- Łączna liczba banów `PEER_BANNED`: **{docker_stats.ban_events_count}**");
             sb.AppendLine();
-            sb.AppendLine("| Agresor | Pierwszy ban [ms] | Pelna izolacja [ms] | Liczba banujacych wezlow |");
+            sb.AppendLine("| Agresor | Pierwszy ban [ms] | Pełna izolacja [ms] | Liczba banujących węzłów |");
             sb.AppendLine("| :--- | :---: | :---: | :---: |");
             foreach (var a in docker_stats.attackers)
             {
@@ -201,7 +212,7 @@ public static class chart_exporter
         }
         else
         {
-            sb.AppendLine("Brak plikow CSV w katalogu `experiment_logs/`.");
+            sb.AppendLine("Brak plików CSV w katalogu `experiment_logs/`.");
         }
 
         File.WriteAllText(output_path, sb.ToString(), new UTF8Encoding(false));

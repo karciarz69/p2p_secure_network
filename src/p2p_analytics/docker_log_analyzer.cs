@@ -133,9 +133,9 @@ public static class docker_log_analyzer
         var event_counts = new Dictionary<string, int>
         {
             ["Wykrycia lokalne\n(ClamAV / Magic)"] = malware_detected,
-            ["Rozeslane alerty\n(MALWARE_ALERT)"] = alerts_received,
+            ["Rozesłane alerty\n(MALWARE_ALERT)"] = alerts_received,
             ["Blokady przed\npobraniem (BL)"] = blacklist_blocks,
-            ["Izolacje wezlow\n(PEER_BANNED)"] = ban_events
+            ["Izolacje węzłów\n(PEER_BANNED)"] = ban_events
         };
 
         return new docker_analysis_result(
